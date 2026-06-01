@@ -7,6 +7,8 @@ from rich import print
 import requests 
 import os
 
+# Try loading from parent directory as well in case server is run from server/
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv()
 
 tavily = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
@@ -39,4 +41,3 @@ def scrape_url(url: str) -> str:
         return soup.get_text(separator=" ", strip=True)[:3000]
     except Exception as e:
         return f"Could not scrape url: {str(e)}"
-
