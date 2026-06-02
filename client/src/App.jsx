@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import api from './api/axios';
 
 export default function App() {
   // ── AUTHENTICATION STATES ──
@@ -52,19 +53,15 @@ export default function App() {
 
   const fetchUserProfile = async () => {
     try {
-      const response = await fetch('/api/auth/me', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!response.ok) {
-        // Token has likely expired or is invalid
-        handleLogout();
-        return;
-      }
-      const data = await response.json();
-      setUser(data);
+      const response = await api.get('/api/auth/me');
+      setUser(response.data);
     } catch (err) {
       console.error(err);
-      setError('Could not connect to the auth server.');
+      if (err.response && err.response.status === 401) {
+        handleLogout();
+      } else {
+        setError('Could not connect to the auth server.');
+      }
     }
   };
 
@@ -85,57 +82,33 @@ export default function App() {
         params.append('username', authEmail);
         params.append('password', authPassword);
 
-        const response = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: params
+        const response = await api.post('/api/auth/login', params, {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
         });
 
-        if (!response.ok) {
-          const errData = await response.json();
-          throw new Error(errData.detail || 'Incorrect credentials');
-        }
-
-        const data = await response.json();
-        setToken(data.access_token);
+        setToken(response.data.access_token);
         setAuthEmail('');
         setAuthPassword('');
       } else {
         // --- SIGN UP: Expects standard JSON payload ---
-        const response = await fetch('/api/auth/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: authEmail, password: authPassword })
-        });
-
-        if (!response.ok) {
-          const errData = await response.json();
-          throw new Error(errData.detail || 'Registration failed');
-        }
+        await api.post('/api/auth/signup', { email: authEmail, password: authPassword });
 
         // Automatic Login after successful Sign Up
         const loginParams = new URLSearchParams();
         loginParams.append('username', authEmail);
         loginParams.append('password', authPassword);
 
-        const loginResponse = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: loginParams
+        const loginResponse = await api.post('/api/auth/login', loginParams, {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
         });
 
-        if (loginResponse.ok) {
-          const loginData = await loginResponse.json();
-          setToken(loginData.access_token);
-          setAuthEmail('');
-          setAuthPassword('');
-        } else {
-          setIsLoginView(true);
-          setError('Sign up completed successfully! Please log in.');
-        }
+        setToken(loginResponse.data.access_token);
+        setAuthEmail('');
+        setAuthPassword('');
       }
     } catch (err) {
-      setError(err.message);
+      const errMsg = err.response?.data?.detail || err.message;
+      setError(errMsg);
     } finally {
       setAuthLoading(false);
     }
@@ -156,12 +129,8 @@ export default function App() {
 
   const fetchSessions = async () => {
     try {
-      const response = await fetch('/api/research', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!response.ok) throw new Error('Failed to load history');
-      const data = await response.json();
-      setSessions(data);
+      const response = await api.get('/api/research');
+      setSessions(response.data);
     } catch (err) {
       console.error(err);
       setError('Could not retrieve history. Check backend status.');
@@ -172,11 +141,8 @@ export default function App() {
     stopPolling();
     pollingRef.current = setInterval(async () => {
       try {
-        const response = await fetch(`/api/research/${sessionId}`, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (!response.ok) throw new Error('Failed to poll session');
-        const data = await response.json();
+        const response = await api.get(`/api/research/${sessionId}`);
+        const data = response.data;
         
         setActiveSession(data);
         setSessions(prev => prev.map(s => s.id === sessionId ? data : s));
@@ -209,28 +175,14 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/research', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ topic })
-      });
-      
-      if (!response.ok) throw new Error('Failed to trigger research');
-      const data = await response.json();
+      const response = await api.post('/api/research', { topic });
+      const data = response.data;
       
       setTopic('');
       await fetchSessions();
       
-      const newSessionResp = await fetch(`/api/research/${data.session_id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (newSessionResp.ok) {
-        const newSession = await newSessionResp.json();
-        setActiveSession(newSession);
-      }
+      const newSessionResp = await api.get(`/api/research/${data.session_id}`);
+      setActiveSession(newSessionResp.data);
     } catch (err) {
       setError('Error launching research. Ensure uvicorn is running.');
     } finally {
@@ -243,11 +195,7 @@ export default function App() {
     if (!confirm('Are you sure you want to delete this research session?')) return;
 
     try {
-      const response = await fetch(`/api/research/${sessionId}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!response.ok) throw new Error('Failed to delete');
+      await api.delete(`/api/research/${sessionId}`);
       
       if (activeSession?.id === sessionId) {
         setActiveSession(null);

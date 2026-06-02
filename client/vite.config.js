@@ -8,11 +8,14 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    define: {
+      'import.meta.env.VITE_API_URL': JSON.stringify(API_URL || ''),
+    },
     server: {
       port: 5173,
       proxy: {
         '/api': {
-          target: API_URL,
+          target: API_URL || 'http://localhost:3000',
           changeOrigin: true,
           secure: false,
         }
