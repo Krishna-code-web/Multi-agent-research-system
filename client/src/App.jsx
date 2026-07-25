@@ -2,43 +2,42 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from './api/axios';
 
 export default function App() {
-  // ── AUTHENTICATION STATES ──
-  const [token, setToken] = useState(localStorage.getItem('token') || '');
-  const [user, setUser] = useState(null);
-  const [isLoginView, setIsLoginView] = useState(true);
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authLoading, setAuthLoading] = useState(false);
-
   // ── CORE PIPELINE STATES ──
   const [sessions, setSessions] = useState([]);
   const [activeSession, setActiveSession] = useState(null);
   const [topic, setTopic] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  
+
+  // ── UI TOGGLE STATES ──
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [openPanels, setOpenPanels] = useState({
+    search: true,
+    scrape: true,
+    report: true,
+    critic: true,
+  });
+
+  const togglePanel = (key) => {
+    setOpenPanels(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleAllPanels = (isOpen) => {
+    setOpenPanels({
+      search: isOpen,
+      scrape: isOpen,
+      report: isOpen,
+      critic: isOpen,
+    });
+  };
+
   const pollingRef = useRef(null);
 
-  // Verify and fetch profile on token change
-  useEffect(() => {
-    if (token) {
-      localStorage.setItem('token', token);
-      fetchUserProfile();
-    } else {
-      localStorage.removeItem('token');
-      setUser(null);
-      setSessions([]);
-      setActiveSession(null);
-      stopPolling();
-    }
-  }, [token]);
 
-  // Trigger loading sessions once user is successfully authenticated
+  // Fetch session history on initial load
   useEffect(() => {
-    if (user) {
-      fetchSessions();
-    }
-  }, [user]);
+    fetchSessions();
+  }, []);
 
   // Poll active session if it is running or pending
   useEffect(() => {
@@ -49,83 +48,8 @@ export default function App() {
     }
   }, [activeSession?.id, activeSession?.status]);
 
-  // ── AUTH LOGIC ──
-
-  const fetchUserProfile = async () => {
-    try {
-      const response = await api.get('/api/auth/me');
-      setUser(response.data);
-    } catch (err) {
-      console.error(err);
-      if (err.response && err.response.status === 401) {
-        handleLogout();
-      } else {
-        setError('Could not connect to the auth server.');
-      }
-    }
-  };
-
-  const handleAuthSubmit = async (e) => {
-    e.preventDefault();
-    if (!authEmail.trim() || !authPassword.trim()) {
-      setError('Please provide both an email and password.');
-      return;
-    }
-
-    setAuthLoading(true);
-    setError(null);
-
-    try {
-      if (isLoginView) {
-        // --- LOGIN: FastAPI OAuth2 expects URL-encoded form data ---
-        const params = new URLSearchParams();
-        params.append('username', authEmail);
-        params.append('password', authPassword);
-
-        const response = await api.post('/api/auth/login', params, {
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-        });
-
-        setToken(response.data.access_token);
-        setAuthEmail('');
-        setAuthPassword('');
-      } else {
-        // --- SIGN UP: Expects standard JSON payload ---
-        await api.post('/api/auth/signup', { email: authEmail, password: authPassword });
-
-        // Automatic Login after successful Sign Up
-        const loginParams = new URLSearchParams();
-        loginParams.append('username', authEmail);
-        loginParams.append('password', authPassword);
-
-        const loginResponse = await api.post('/api/auth/login', loginParams, {
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-        });
-
-        setToken(loginResponse.data.access_token);
-        setAuthEmail('');
-        setAuthPassword('');
-      }
-    } catch (err) {
-      const errMsg = err.response?.data?.detail || err.message;
-      setError(errMsg);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleLogout = () => {
-    setToken('');
-    setUser(null);
-    setSessions([]);
-    setActiveSession(null);
-    setTopic('');
-    setAuthEmail('');
-    setAuthPassword('');
-    stopPolling();
-  };
-
   // ── CORE PIPELINE LOGIC ──
+
 
   const fetchSessions = async () => {
     try {
@@ -143,10 +67,10 @@ export default function App() {
       try {
         const response = await api.get(`/api/research/${sessionId}`);
         const data = response.data;
-        
+
         setActiveSession(data);
         setSessions(prev => prev.map(s => s.id === sessionId ? data : s));
-        
+
         if (data.status === 'completed' || data.status === 'failed') {
           stopPolling();
           fetchSessions();
@@ -177,10 +101,10 @@ export default function App() {
     try {
       const response = await api.post('/api/research', { topic });
       const data = response.data;
-      
+
       setTopic('');
       await fetchSessions();
-      
+
       const newSessionResp = await api.get(`/api/research/${data.session_id}`);
       setActiveSession(newSessionResp.data);
     } catch (err) {
@@ -196,11 +120,11 @@ export default function App() {
 
     try {
       await api.delete(`/api/research/${sessionId}`);
-      
+
       if (activeSession?.id === sessionId) {
         setActiveSession(null);
       }
-      
+
       fetchSessions();
     } catch (err) {
       alert('Could not delete session.');
@@ -254,7 +178,7 @@ ${session.feedback || 'No critic feedback.'}
   // Simple custom Markdown parser with Table and Bold parsing capabilities
   const renderMarkdown = (text) => {
     if (!text) return 'Waiting for generation...';
-    
+
     const lines = text.split('\n');
     const elements = [];
     let inTable = false;
@@ -398,137 +322,25 @@ ${session.feedback || 'No critic feedback.'}
     }
   };
 
-  // ── RENDER AUTH LANDING WEBPAGE IF NOT LOGGED IN ──
-  if (!token || !user) {
-    return (
-      <div className="auth-landing-container">
-        {/* Navigation Header */}
-        <nav className="landing-nav">
-          <div className="nav-brand">🔬 ResearchMind</div>
-          <div className="nav-links">
-            <span className={`nav-link ${isLoginView ? 'highlight' : ''}`} onClick={() => setIsLoginView(true)}>Login</span>
-            <span className={`nav-link ${!isLoginView ? 'highlight' : ''}`} onClick={() => setIsLoginView(false)}>Sign Up</span>
-          </div>
-        </nav>
-
-        <div className="landing-grid">
-          {/* Left Column: Product Showcase */}
-          <div className="landing-hero-col">
-            <div className="hero-badge">🔬 Autonomous Multi-Agent AI</div>
-            <h1 className="landing-hero-title">
-              Deep web research, <br />
-              <span>automated by agents.</span>
-            </h1>
-            <p className="landing-hero-sub">
-              ResearchMind coordinates autonomous AI agents to search, scrape, write, and audit comprehensive academic and technical reports in seconds.
-            </p>
-
-            {/* Feature Cards Grid */}
-            <div className="landing-features-grid">
-              <div className="landing-feature-card">
-                <div className="feature-card-icon">🔍</div>
-                <div className="feature-card-content">
-                  <div className="feature-card-title">Search Agent</div>
-                  <div className="feature-card-desc">Queries the web for live, reliable facts and structured resources.</div>
-                </div>
-              </div>
-
-              <div className="landing-feature-card">
-                <div className="feature-card-icon">🕷️</div>
-                <div className="feature-card-content">
-                  <div className="feature-card-title">Scraper Agent</div>
-                  <div className="feature-card-desc">Decomposes and scrapes full-text body content from target URLs.</div>
-                </div>
-              </div>
-
-              <div className="landing-feature-card">
-                <div className="feature-card-icon">✍️</div>
-                <div className="feature-card-content">
-                  <div className="feature-card-title">Writer Chain</div>
-                  <div className="feature-card-desc">Drafts highly structured, executive reports with citations.</div>
-                </div>
-              </div>
-
-              <div className="landing-feature-card">
-                <div className="feature-card-icon">🧠</div>
-                <div className="feature-card-content">
-                  <div className="feature-card-title">Critic Chain</div>
-                  <div className="feature-card-desc">Conducts detailed quality reviews, scorecards, and audits.</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: Floating Auth capsule */}
-          <div className="landing-auth-col">
-            <div className="auth-card glass-glow">
-              <div className="auth-header">
-                <h2 className="auth-title-large">{isLoginView ? 'Sign In' : 'Create Account'}</h2>
-                <p className="auth-subtitle-large">
-                  {isLoginView ? 'Enter your credentials to enter the console' : 'Start running autonomous intelligence research'}
-                </p>
-              </div>
-
-              {error && <div className="error-box" style={{ marginBottom: '1.2rem' }}>⚠️ &nbsp;{error}</div>}
-
-              <form onSubmit={handleAuthSubmit} className="auth-form">
-                <div className="form-group">
-                  <label className="form-label">Email Address</label>
-                  <input
-                    type="email"
-                    className="form-input"
-                    placeholder="you@example.com"
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                
-                <div className="form-group" style={{ marginBottom: '0.5rem' }}>
-                  <label className="form-label">Password</label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    placeholder="••••••••"
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <button type="submit" className="auth-btn" disabled={authLoading}>
-                  {authLoading ? 'Authorizing...' : isLoginView ? 'Enter Console ➔' : 'Register Account ➔'}
-                </button>
-              </form>
-
-              <div className="auth-toggle-link">
-                {isLoginView ? (
-                  <>Don't have an account? <span onClick={() => { setIsLoginView(false); setError(null); }}>Create one free</span></>
-                ) : (
-                  <>Already registered? <span onClick={() => { setIsLoginView(true); setError(null); }}>Sign in instead</span></>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Glow Radial Orbs */}
-        <div className="glow-orb orb-1"></div>
-        <div className="glow-orb orb-2"></div>
-      </div>
-    );
-  }
-
-  // ── RENDER PROTECTED RESEARCH DASHBOARD ──
+  // ── RENDER RESEARCH DASHBOARD ──
   return (
-    <div className="app-container">
+    <div className={`app-container ${!isSidebarOpen ? 'sidebar-closed' : ''}`}>
       {/* Sidebar Navigation */}
-      <aside className="sidebar">
+      <aside className={`sidebar ${!isSidebarOpen ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
-          <div className="sidebar-title">ResearchMind</div>
-          <div className="sidebar-subtitle">Multi-Agent Full Stack</div>
+          <div>
+            <div className="sidebar-title">ResearchMind</div>
+            <div className="sidebar-subtitle">Multi-Agent Full Stack</div>
+          </div>
+          <button 
+            className="sidebar-toggle-btn" 
+            onClick={() => setIsSidebarOpen(false)}
+            title="Collapse Sidebar"
+          >
+            ◀
+          </button>
         </div>
-        
+
         <div className="sidebar-content">
           <span className="sidebar-section-title">Research History</span>
           <div className="history-list">
@@ -549,8 +361,8 @@ ${session.feedback || 'No critic feedback.'}
                       <span>{new Date(s.created_at).toLocaleDateString()}</span>
                     </div>
                   </div>
-                  <button 
-                    className="delete-btn" 
+                  <button
+                    className="delete-btn"
                     title="Delete research"
                     onClick={(e) => deleteSession(e, s.id)}
                   >
@@ -561,19 +373,26 @@ ${session.feedback || 'No critic feedback.'}
             )}
           </div>
         </div>
-        
+
         <div className="sidebar-footer">
-          <div className="logout-container">
-            <span className="user-email-badge" title={user.email}>👤 {user.email}</span>
-            <button className="logout-icon-btn" onClick={handleLogout} title="Sign Out">Log Out ➔</button>
-          </div>
+          <div className="sidebar-subtitle" style={{ textAlign: 'center' }}>ResearchMind Console</div>
         </div>
       </aside>
 
       {/* Main Research Console */}
       <main className="main-content">
+        {!isSidebarOpen && (
+          <button 
+            className="sidebar-floating-toggle" 
+            onClick={() => setIsSidebarOpen(true)}
+            title="Expand History Sidebar"
+          >
+            ☰ History
+          </button>
+        )}
+
         <div className="content-container">
-          
+
           {/* Header */}
           <header className="hero">
             <div className="hero-badge">🔬 &nbsp;Autonomous Research Pipeline</div>
@@ -616,7 +435,7 @@ ${session.feedback || 'No critic feedback.'}
               <div className="pipe-icon">🔍</div>
               <div className="pipe-label">Search{"\n"}Agent</div>
             </div>
-            
+
             <div className={`pipe-step 
               ${activeSession && activeSession.current_step === 2 ? 'active' : ''} 
               ${activeSession && activeSession.current_step > 2 ? 'done' : ''}`}
@@ -624,7 +443,7 @@ ${session.feedback || 'No critic feedback.'}
               <div className="pipe-icon">🕷️</div>
               <div className="pipe-label">Scraper{"\n"}Agent</div>
             </div>
-            
+
             <div className={`pipe-step 
               ${activeSession && activeSession.current_step === 3 ? 'active' : ''} 
               ${activeSession && activeSession.current_step > 3 ? 'done' : ''}`}
@@ -632,7 +451,7 @@ ${session.feedback || 'No critic feedback.'}
               <div className="pipe-icon">✍️</div>
               <div className="pipe-label">Writer{"\n"}Chain</div>
             </div>
-            
+
             <div className={`pipe-step 
               ${activeSession && activeSession.current_step === 4 ? 'active' : ''} 
               ${activeSession && activeSession.current_step > 4 ? 'done' : ''}`}
@@ -647,55 +466,67 @@ ${session.feedback || 'No critic feedback.'}
             <div className={`status-dot 
               ${activeSession && (activeSession.status === 'running' || activeSession.status === 'pending') ? 'running' : ''}
               ${!activeSession ? 'idle' : ''}
-              ${activeSession && activeSession.status === 'failed' ? 'failed' : ''}`} 
+              ${activeSession && activeSession.status === 'failed' ? 'failed' : ''}`}
             />
             <span>{getStatusMessage(activeSession)}</span>
           </div>
 
-          {/* Result Cards */}
+          {/* Result Cards Header Controls & Panels */}
           {activeSession && (
             <>
+              <div className="panel-controls-bar">
+                <span className="panel-controls-title">Agent Outputs</span>
+                <div className="panel-controls-buttons">
+                  <button className="panel-control-btn" onClick={() => toggleAllPanels(true)}>Expand All</button>
+                  <button className="panel-control-btn" onClick={() => toggleAllPanels(false)}>Collapse All</button>
+                </div>
+              </div>
+
               {activeSession.search_results && (
-                <div className="result-panel">
-                  <div className="panel-header">
+                <div className={`result-panel ${!openPanels.search ? 'closed' : ''}`}>
+                  <div className="panel-header clickable" onClick={() => togglePanel('search')}>
                     <span className="panel-icon">🔍</span>
                     <span className="panel-title">Search Agent · Raw Results</span>
                     <span className="panel-tag tag-search">STEP 1</span>
+                    <span className="panel-chevron">{openPanels.search ? '▲' : '▼'}</span>
                   </div>
-                  <div className="panel-body">{activeSession.search_results}</div>
+                  {openPanels.search && <div className="panel-body">{activeSession.search_results}</div>}
                 </div>
               )}
 
               {activeSession.scraped_content && (
-                <div className="result-panel">
-                  <div className="panel-header">
+                <div className={`result-panel ${!openPanels.scrape ? 'closed' : ''}`}>
+                  <div className="panel-header clickable" onClick={() => togglePanel('scrape')}>
                     <span className="panel-icon">🕷️</span>
                     <span className="panel-title">Scraper Agent · Extracted Content</span>
                     <span className="panel-tag tag-scrape">STEP 2</span>
+                    <span className="panel-chevron">{openPanels.scrape ? '▲' : '▼'}</span>
                   </div>
-                  <div className="panel-body">{activeSession.scraped_content}</div>
+                  {openPanels.scrape && <div className="panel-body">{activeSession.scraped_content}</div>}
                 </div>
               )}
 
               {activeSession.report && (
-                <div className="result-panel">
-                  <div className="panel-header">
+                <div className={`result-panel ${!openPanels.report ? 'closed' : ''}`}>
+                  <div className="panel-header clickable" onClick={() => togglePanel('report')}>
                     <span className="panel-icon">✍️</span>
                     <span className="panel-title">Writer Chain · Research Report</span>
                     <span className="panel-tag tag-report">STEP 3</span>
+                    <span className="panel-chevron">{openPanels.report ? '▲' : '▼'}</span>
                   </div>
-                  <div className="panel-body markdown">{renderMarkdown(activeSession.report)}</div>
+                  {openPanels.report && <div className="panel-body markdown">{renderMarkdown(activeSession.report)}</div>}
                 </div>
               )}
 
               {activeSession.feedback && (
-                <div className="result-panel">
-                  <div className="panel-header">
+                <div className={`result-panel ${!openPanels.critic ? 'closed' : ''}`}>
+                  <div className="panel-header clickable" onClick={() => togglePanel('critic')}>
                     <span className="panel-icon">🧠</span>
                     <span className="panel-title">Critic Chain · Quality Audit</span>
                     <span className="panel-tag tag-critic">STEP 4</span>
+                    <span className="panel-chevron">{openPanels.critic ? '▲' : '▼'}</span>
                   </div>
-                  <div className="panel-body">{activeSession.feedback}</div>
+                  {openPanels.critic && <div className="panel-body">{activeSession.feedback}</div>}
                 </div>
               )}
 
@@ -720,14 +551,14 @@ ${session.feedback || 'No critic feedback.'}
               <div className="export-section">
                 <div className="export-title">📥 Export Compiled Outputs</div>
                 <div className="export-row">
-                  <button 
+                  <button
                     className="download-btn"
                     onClick={() => downloadTxt(`full_research_${activeSession.id}.txt`, getFullOutputText(activeSession))}
                   >
                     ⬇️ Download Full Log (.txt)
                   </button>
                   {activeSession.report && (
-                    <button 
+                    <button
                       className="download-btn"
                       onClick={() => downloadTxt(`research_report_${activeSession.id}.txt`, activeSession.report)}
                     >
