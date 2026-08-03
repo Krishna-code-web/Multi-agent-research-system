@@ -1091,23 +1091,206 @@ body {
   left: -150px;
 }
 
-/* Mobile responsive fixes */
-@media (max-width: 968px) {
-  .auth-landing-container {
-    padding: 0 1.5rem;
+/* ── RESPONSIVE & MOBILE DESIGN ── */
+
+/* Sidebar Overlay Backdrop */
+.sidebar-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  z-index: 90;
+  animation: fadeIn 0.25s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Tablet & Mobile Breakpoint (< 1024px) */
+@media (max-width: 1024px) {
+  .app-container {
+    position: relative;
+    overflow-x: hidden;
   }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 300px;
+    z-index: 100;
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.6);
+    transform: translateX(0);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .sidebar.collapsed {
+    transform: translateX(-100%);
+    width: 300px;
+    padding: 0;
+    border-right: none;
+  }
+
+  .main-content {
+    padding: 2rem 1.5rem 3rem;
+    width: 100%;
+  }
+
+  .sidebar-floating-toggle {
+    top: 1rem;
+    left: 1rem;
+  }
+}
+
+/* Mobile Breakpoint (< 768px) */
+@media (max-width: 768px) {
+  .main-content {
+    padding: 1.25rem 1rem 3rem;
+  }
+
+  .hero {
+    padding: 1.5rem 0 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .hero-title {
+    font-size: 2.1rem;
+  }
+
+  .hero-sub {
+    font-size: 0.88rem;
+  }
+
+  .input-card {
+    padding: 1.25rem 1rem;
+    margin-bottom: 1.5rem;
+    border-radius: 12px;
+  }
+
+  .input-row {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .launch-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0.8rem 1rem;
+  }
+
+  .pipeline {
+    margin-bottom: 1.8rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .pipe-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 0.95rem;
+  }
+
+  .pipe-step:not(:last-child)::after {
+    top: 17px;
+  }
+
+  .pipe-label {
+    font-size: 0.55rem;
+    margin-top: 0.35rem;
+  }
+
+  .panel-header {
+    padding: 0.85rem 1rem;
+  }
+
+  .panel-title {
+    font-size: 0.68rem;
+  }
+
+  .panel-body {
+    padding: 1rem;
+    font-size: 0.85rem;
+  }
+
+  .metrics-row {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+  }
+
+  .metric-card {
+    padding: 0.75rem 0.5rem;
+  }
+
+  .metric-value {
+    font-size: 1.3rem;
+  }
+
+  .metric-label {
+    font-size: 0.52rem;
+  }
+
+  .export-row {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .download-btn {
+    width: 100%;
+  }
+
+  .sidebar {
+    width: 85vw;
+    max-width: 300px;
+  }
+
+  .auth-landing-container {
+    padding: 0 1.25rem;
+  }
+
   .landing-grid {
     grid-template-columns: 1fr;
     gap: 3rem;
     padding-top: 1rem;
   }
+
   .landing-auth-col {
     justify-content: center;
   }
+
   .landing-hero-title {
-    font-size: 2.4rem;
+    font-size: 2.2rem;
   }
+
   .landing-features-grid {
     grid-template-columns: 1fr;
   }
 }
+
+/* Small Mobile Breakpoint (< 480px) */
+@media (max-width: 480px) {
+  .hero-title {
+    font-size: 1.75rem;
+  }
+
+  .metrics-row {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .panel-controls-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .panel-controls-buttons {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+

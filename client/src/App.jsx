@@ -9,14 +9,31 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // ── UI TOGGLE STATES ──
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // ── UI TOGGLE & RESPONSIVE STATES ──
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 1024);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 1024);
   const [openPanels, setOpenPanels] = useState({
     search: true,
     scrape: true,
     report: true,
     critic: true,
   });
+
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth < 1024;
+      setIsMobile(mobile);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const selectSession = (s) => {
+    setActiveSession(s);
+    if (isMobile) {
+      setIsSidebarOpen(false);
+    }
+  };
 
   const togglePanel = (key) => {
     setOpenPanels(prev => ({ ...prev, [key]: !prev[key] }));
@@ -32,6 +49,7 @@ export default function App() {
   };
 
   const pollingRef = useRef(null);
+
 
 
   // Fetch session history on initial load
@@ -325,6 +343,15 @@ ${session.feedback || 'No critic feedback.'}
   // ── RENDER RESEARCH DASHBOARD ──
   return (
     <div className={`app-container ${!isSidebarOpen ? 'sidebar-closed' : ''}`}>
+      {/* Mobile Sidebar Overlay Backdrop */}
+      {isMobile && isSidebarOpen && (
+        <div 
+          className="sidebar-backdrop" 
+          onClick={() => setIsSidebarOpen(false)} 
+          title="Close sidebar"
+        />
+      )}
+
       {/* Sidebar Navigation */}
       <aside className={`sidebar ${!isSidebarOpen ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
@@ -351,8 +378,9 @@ ${session.feedback || 'No critic feedback.'}
                 <div
                   key={s.id}
                   className={`history-item ${activeSession?.id === s.id ? 'active' : ''}`}
-                  onClick={() => setActiveSession(s)}
+                  onClick={() => selectSession(s)}
                 >
+
                   <div className="history-item-details">
                     <div className="history-item-topic" title={s.topic}>{s.topic}</div>
                     <div className="history-item-meta">
