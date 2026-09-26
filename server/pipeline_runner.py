@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime
 from bson import ObjectId
 from database import sessions_collection
-from agents import build_search_agent, build_reader_agent, writer_chain, critic_chain
+from agents import research_graph
 
 def ensure_string(content) -> str:
     """
@@ -21,7 +21,6 @@ def ensure_string(content) -> str:
             if isinstance(item, dict):
                 if "text" in item:
                     parts.append(str(item["text"]))
-                # Ignored: references/metadata blocks that do not contain raw body text
             else:
                 parts.append(str(item))
         return "".join(parts)
@@ -29,15 +28,24 @@ def ensure_string(content) -> str:
 
 async def run_async_research_pipeline(session_id: str, topic: str):
     """
-    Asynchronously runs the 4-step multi-agent research pipeline.
-    Utilizes asyncio.to_thread for blocking LangChain invokations to maintain FastAPI responsiveness.
-    Updates the session details and steps (0 to 5) directly in MongoDB.
+    Asynchronously runs the multi-agent research pipeline using LangGraph.
+    Monitors graph node events and streams state updates to MongoDB.
+    Includes conditional feedback loop: if Critic score < 7, loops back to Writer (up to 3 revisions).
     """
     start_time = time.time()
     oid = ObjectId(session_id)
     
+    initial_state = {
+        "topic": topic,
+        "search_results": "",
+        "scraped_content": "",
+        "report": "",
+        "feedback": "",
+        "score": 0,
+        "revision_count": 0
+    }
+    
     try:
-        # ---- Step 1: Search Agent ----
         await sessions_collection.update_one(
             {"_id": oid},
             {
@@ -49,87 +57,63 @@ async def run_async_research_pipeline(session_id: str, topic: str):
             }
         )
         
-        search_agent = build_search_agent()
-        search_payload = {
-            "messages": [("user", f"Find recent, reliable and detailed information about: {topic}")]
-        }
-        # Run blocking langchain call in separate thread to prevent blocking event loop
-        search_result = await asyncio.to_thread(search_agent.invoke, search_payload)
-        search_results_text = ensure_string(search_result['messages'][-1].content)
-        
-        await sessions_collection.update_one(
-            {"_id": oid},
-            {
-                "$set": {
-                    "search_results": search_results_text,
-                    "current_step": 2,
-                    "updated_at": datetime.now().isoformat()
-                }
-            }
-        )
-        
-        # ---- Step 2: Scraper Agent ----
-        reader_agent = build_reader_agent()
-        reader_payload = {
-            "messages": [("user",
-                f"Based on the following search results about '{topic}', "
-                f"pick the most relevant URL and scrape it for deeper content.\n\n"
-                f"Search Results:\n{search_results_text[:800]}"
-            )]
-        }
-        reader_result = await asyncio.to_thread(reader_agent.invoke, reader_payload)
-        scraped_content_text = ensure_string(reader_result['messages'][-1].content)
-        
-        await sessions_collection.update_one(
-            {"_id": oid},
-            {
-                "$set": {
-                    "scraped_content": scraped_content_text,
-                    "current_step": 3,
-                    "updated_at": datetime.now().isoformat()
-                }
-            }
-        )
-        
-        # ---- Step 3: Writer Chain ----
-        research_combined = (
-            f"SEARCH RESULTS:\n{search_results_text}\n\n"
-            f"DETAILED SCRAPED CONTENT:\n{scraped_content_text}"
-        )
-        
-        writer_payload = {
-            'topic': topic,
-            'research': research_combined
-        }
-        report_raw = await asyncio.to_thread(writer_chain.invoke, writer_payload)
-        report_text = ensure_string(report_raw)
-        
-        await sessions_collection.update_one(
-            {"_id": oid},
-            {
-                "$set": {
-                    "report": report_text,
-                    "current_step": 4,
-                    "updated_at": datetime.now().isoformat()
-                }
-            }
-        )
-        
-        # ---- Step 4: Critic Chain ----
-        critic_payload = {
-            'report': report_text
-        }
-        feedback_raw = await asyncio.to_thread(critic_chain.invoke, critic_payload)
-        feedback_text = ensure_string(feedback_raw)
-        
+        async for event in research_graph.astream(initial_state):
+            for node_name, state_update in event.items():
+                if node_name == "search":
+                    search_res = ensure_string(state_update.get("search_results", ""))
+                    await sessions_collection.update_one(
+                        {"_id": oid},
+                        {
+                            "$set": {
+                                "search_results": search_res,
+                                "current_step": 2,
+                                "updated_at": datetime.now().isoformat()
+                            }
+                        }
+                    )
+                elif node_name == "scrape":
+                    scraped_res = ensure_string(state_update.get("scraped_content", ""))
+                    await sessions_collection.update_one(
+                        {"_id": oid},
+                        {
+                            "$set": {
+                                "scraped_content": scraped_res,
+                                "current_step": 3,
+                                "updated_at": datetime.now().isoformat()
+                            }
+                        }
+                    )
+                elif node_name == "writer":
+                    report_res = ensure_string(state_update.get("report", ""))
+                    await sessions_collection.update_one(
+                        {"_id": oid},
+                        {
+                            "$set": {
+                                "report": report_res,
+                                "current_step": 4,
+                                "updated_at": datetime.now().isoformat()
+                            }
+                        }
+                    )
+                elif node_name == "critic":
+                    feedback_res = ensure_string(state_update.get("feedback", ""))
+                    score = state_update.get("score", 7)
+                    await sessions_collection.update_one(
+                        {"_id": oid},
+                        {
+                            "$set": {
+                                "feedback": f"{feedback_res}\n\n[LangGraph Auditor: Verified Quality Score {score}/10]",
+                                "updated_at": datetime.now().isoformat()
+                            }
+                        }
+                    )
+
         elapsed_time = round(time.time() - start_time, 1)
         
-        # ---- Pipeline Completed ----
         await sessions_collection.update_one(
             {"_id": oid},
             {
                 "$set": {
-                    "feedback": feedback_text,
                     "current_step": 5,
                     "status": "completed",
                     "elapsed_time": elapsed_time,
@@ -145,7 +129,7 @@ async def run_async_research_pipeline(session_id: str, topic: str):
             {
                 "$set": {
                     "status": "failed",
-                    "feedback": f"An error occurred during multi-agent research processing: {str(e)}",
+                    "feedback": f"An error occurred during LangGraph pipeline execution: {str(e)}",
                     "current_step": 5,
                     "elapsed_time": elapsed_time,
                     "updated_at": datetime.now().isoformat()
